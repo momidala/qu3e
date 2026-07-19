@@ -48,6 +48,10 @@ q3Stack::q3Stack( )
 q3Stack::~q3Stack( )
 {
 	if (m_memory) q3Free( m_memory );
+	// THERD PATCH (momidala/qu3e): upstream leaks m_entries — the constructor
+	// q3Alloc's 64 q3StackEntry (1024 bytes) and Push( ) reallocs it on growth,
+	// but this destructor only freed m_memory. One kilobyte leaked per q3Scene.
+	if (m_entries) q3Free( m_entries );
 	assert( m_index == 0 );
 	assert( m_entryCount == 0 );
 }

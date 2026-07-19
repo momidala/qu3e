@@ -42,6 +42,15 @@ q3Body::q3Body( const q3BodyDef& def, q3Scene* scene )
 	m_q.Set( q3Normalize( def.axis ), def.angle );
 	m_tx.rotation = m_q.ToMat3( );
 	m_tx.position = def.position;
+	// THERD PATCH (momidala/qu3e): upstream leaves m_worldCenter and m_localCenter
+	// uninitialized here — CalculateMassData( ) only runs once a box is added, but
+	// SetTransform( ) -> SynchronizeProxies( ) reads m_localCenter before that
+	// (m_tx.position = m_worldCenter - R * m_localCenter), silently shifting the
+	// body by whatever garbage the heap held. Found via AddressSanitizer (0xBE
+	// malloc fill displaced bodies by exactly -0.372549 per axis). A boxless body's
+	// center of mass is its origin.
+	q3Identity( m_localCenter );
+	m_worldCenter = def.position;
 	m_sleepTime = r32( 0.0 );
 	m_gravityScale = def.gravityScale;
 	m_layers = def.layers;
