@@ -76,18 +76,18 @@ inline const q3Quaternion q3Normalize( const q3Quaternion& q )
 
 	r32 d = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
 
-	if( d == 0 )
-		w = r32( 1.0 );
+	// THERD PATCH (upstream C2): the original d == 0 branch set a local w but fell
+	// through to 1.0/sqrt(0) == inf, which passed the epsilon check and scaled the
+	// components to NaN/inf. A degenerate quaternion now normalizes to identity.
+	if( d < r32( 1.0e-16 ) )
+		return q3Quaternion( r32( 0.0 ), r32( 0.0 ), r32( 0.0 ), r32( 1.0 ) );
 
 	d = r32( 1.0 ) / std::sqrt( d );
 
-	if ( d > r32( 1.0e-8 ) )
-	{
-		x *= d;
-		y *= d;
-		z *= d;
-		w *= d;
-	}
+	x *= d;
+	y *= d;
+	z *= d;
+	w *= d;
 
 	return q3Quaternion( x, y, z, w );
 }

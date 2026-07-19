@@ -180,6 +180,12 @@ void q3Scene::Step( )
 
 		// Reset all static island flags
 		// This allows static bodies to participate in other island formations
+		// NOTE (audited 2026-07-19, upstream C3 claim): clearing eStatic ONLY is
+		// correct here. Unlike Box2D, the DFS above expands THROUGH kinematic
+		// bodies, so every stack touching a kinematic platform merges into one
+		// island — a second island can never reach it. Clearing the kinematic
+		// flag too would let an awake kinematic body seed a second island and be
+		// integrated twice per step. Do not apply the (eStatic | eKinematic) "fix".
 		for ( i32 i = 0; i < island.m_bodyCount; i++ )
 		{
 			q3Body *body = island.m_bodies[ i ];
@@ -219,6 +225,11 @@ void q3Scene::Step( )
 q3Body* q3Scene::CreateBody( const q3BodyDef& def )
 {
 	q3Body* body = (q3Body*)m_heap.Allocate( sizeof( q3Body ) );
+
+	// THERD PATCH (upstream C7): NULL on heap exhaustion was never checked.
+	assert( body );
+	if ( !body )
+		return NULL;
 	new (body) q3Body( def, this );
 
 	// Add body to scene bodyList

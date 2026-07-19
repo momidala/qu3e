@@ -105,6 +105,12 @@ const q3Box* q3Body::AddBox( const q3BoxDef& def )
 {
 	q3AABB aabb;
 	q3Box* box = (q3Box*)m_scene->m_heap.Allocate( sizeof( q3Box ) );
+
+	// THERD PATCH (upstream C7): q3Heap::Allocate documents a NULL return on
+	// exhaustion; no caller checked. Fail loudly in debug, gracefully in release.
+	assert( box );
+	if ( !box )
+		return NULL;
 	box->local = def.m_tx;
 	box->e = def.m_e;
 	box->next = m_boxes;
@@ -158,7 +164,13 @@ void q3Body::RemoveBox( const q3Box* box )
 	// This shape was not connected to this body.
 	assert( found );
 
-	// Remove all contacts associated with this shape
+	// Remove all contacts associated with this shape.
+	// NOTE (audited 2026-07-19, upstream C6 claim): this loop is safe as written —
+	// edge is advanced before RemoveContact() frees the constraint, and the freed
+	// constraint's other edge can never be a later node of THIS list because
+	// CanCollide() rejects self-contacts (a constraint's two edges always live on
+	// two different bodies' lists). Do not "fix" by re-reading edge->next after
+	// the free.
 	q3ContactEdge* edge = m_contactList;
 	while ( edge )
 	{
@@ -198,6 +210,10 @@ void q3Body::RemoveAllBoxes( )
 //--------------------------------------------------------------------------------------------------
 void q3Body::ApplyLinearForce( const q3Vec3& force )
 {
+	// UPSTREAM BUG (C1), deliberately NOT patched: m_force is multiplied by m_mass
+	// here and by m_invMass in q3Island — mass cancels, so "force" behaves as
+	// acceleration. THerD's shim never calls the force API (impulse-only); left
+	// as-is to avoid changing semantics anyone upstream may depend on.
 	m_force += force * m_mass;
 
 	SetToAwake( );
@@ -233,6 +249,10 @@ void q3Body::ApplyLinearImpulseAtWorldPoint( const q3Vec3& impulse, const q3Vec3
 void q3Body::ApplyTorque( const q3Vec3& torque )
 {
 	m_torque += torque;
+
+	// THERD PATCH (upstream C5): every other Apply* wakes the body; without this,
+	// torque applied to a sleeping body was silently dropped.
+	SetToAwake( );
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -389,6 +409,12 @@ void q3Body::SetTransform( const q3Vec3& position )
 	m_worldCenter = position;
 
 	SynchronizeProxies( );
+
+	// THERD PATCH: a teleported sleeping body previously stayed asleep at the new
+	// position (and bodies stacked on it froze mid-air until something else woke
+	// them). Waking self is sufficient: separated contacts are then pruned by the
+	// contact manager, and RemoveContact wakes the ex-neighbors.
+	SetToAwake( );
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -399,6 +425,9 @@ void q3Body::SetTransform( const q3Vec3& position, const q3Vec3& axis, r32 angle
 	m_tx.rotation = m_q.ToMat3( );
 
 	SynchronizeProxies( );
+
+	// THERD PATCH: see SetTransform( position ) above.
+	SetToAwake( );
 }
 
 //--------------------------------------------------------------------------------------------------

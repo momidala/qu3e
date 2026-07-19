@@ -63,7 +63,22 @@ void q3BroadPhase::InsertBox( q3Box *box, const q3AABB& aabb )
 //--------------------------------------------------------------------------------------------------
 void q3BroadPhase::RemoveBox( const q3Box *box )
 {
-	m_tree.Remove( box->broadPhaseIndex );
+	i32 id = box->broadPhaseIndex;
+
+	// THERD PATCH (upstream, adjacent to the audit's C9): if this proxy moved
+	// earlier in the step its id is still in m_moveBuffer, and the next
+	// UpdatePairs would query a freed (or recycled) tree index — a latent
+	// use-after-free. Purge pending entries before removing the proxy.
+	// (Note: the audit suggested adding BufferMove() here, which would instead
+	// INSERT the freed id into the buffer — the correct direction is removal,
+	// mirroring Box2D's UnBufferMove on DestroyProxy.)
+	for ( i32 i = 0; i < m_moveCount; ++i )
+	{
+		if ( m_moveBuffer[ i ] == id )
+			m_moveBuffer[ i ] = -1;
+	}
+
+	m_tree.Remove( id );
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -87,6 +102,10 @@ void q3BroadPhase::UpdatePairs( )
 	for ( i32 i = 0; i < m_moveCount; ++i)
 	{
 		m_currentIndex = m_moveBuffer[ i ];
+
+		// THERD PATCH: skip entries purged by RemoveBox (removed proxies).
+		if ( m_currentIndex == -1 )
+			continue;
 		q3AABB aabb = m_tree.GetFatAABB( m_currentIndex );
 
 		// @TODO: Use a static and non-static tree and query one against the other.
